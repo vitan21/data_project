@@ -20,7 +20,7 @@
     genre_name - жанр
     listening_count - кол-во прослушиваний
     most_listened_song_in_genre - самая популярная песня в жанре
-    unique_users - кол-во уникальныз пользователей
+    unique_users - кол-во уникальных пользователей
     unique_tracks - кол-во уникальных треков
 """
 

@@ -89,7 +89,6 @@ def transfer_mart_to_clickhouse():
 
     # 4. Перенос данных
     if not df.empty:
-        print(df)
         df["date_value"] = pd.to_datetime(
             df["date_value"]
         ).dt.date
@@ -122,7 +121,6 @@ def transfer_mart_to_clickhouse():
 
     print("[CLICKHOUSE] Перенос завершён.")
 
-    ch_client.close()
 
 if __name__ == "__main__":
-    transfer_mart_to_clickhouse()
+    pass

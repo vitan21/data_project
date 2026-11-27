@@ -22,7 +22,9 @@ def load_data(source_url: str) -> pd.DataFrame:
     if not os.path.exists(source_url):
         raise FileNotFoundError(f"Файл не найден: {source_url}")
     
-    data = pd.read_csv(source_url, encoding='utf-8')
+    data = pd.read_csv(
+        ROOT_DIR / source_url,
+        encoding='utf-8')
     return data
 
 def load_to_staging():
@@ -50,19 +52,28 @@ def load_to_staging():
         # переносим все записи без преобразований
         connection.execute(
             text("""
-                INSERT INTO staging.music_tracks 
-                SELECT *, 
-                    CASE LOWER(BTRIM("Day"))
-                        WHEN 'monday'    THEN DATE '2025-01-06'
-                        WHEN 'wednesday' THEN DATE '2025-01-08'
-                        WHEN 'friday'    THEN DATE '2025-01-10'
-                        WHEN 'tuesday'   THEN DATE '2025-01-07'
-                        WHEN 'thursday'  THEN DATE '2025-01-09'
-                        WHEN 'saturday'  THEN DATE '2025-01-11'
-                        WHEN 'sunday'    THEN DATE '2025-01-12'
-                        ELSE NULL
-                    END AS dt
-                FROM source.music_tracks
+                INSERT INTO staging.music_tracks (
+                    "Unnamed: 0",
+                    "  userID",
+                    "Track",
+                    "artist",
+                    "genre",
+                    "  City  ",
+                    "time",
+                    "Day",
+                    dt
+                )
+                SELECT
+                    "Unnamed: 0",
+                    "  userID",
+                    "Track",
+                    "artist",
+                    "genre",
+                    "  City  ",
+                    "time",
+                    "Day",
+                    dt
+                FROM source.music_tracks;
             """)
         )
 
@@ -117,7 +128,6 @@ def load_to_ods(p_sdt: str, p_edt: str):
         cleaning_rules_querys = text("""
             
             -- 0: фильтрация STAGING по датам периода
-            INSERT INTO ods.music_tracks (record_id, user_id, track, artist, genre, city, time, day, dt)
             WITH base_data AS (
                 SELECT 
                     CAST(BTRIM("Unnamed: 0") AS BIGINT) AS record_id,
@@ -202,16 +212,108 @@ def load_to_ods(p_sdt: str, p_edt: str):
                         ORDER BY record_id
                     ) AS rn FROM rule_06
                 ) t WHERE t.rn = 1
+            ),
+
+            -- Фактическая загрузка результата в ODS
+            inserted AS (
+                INSERT INTO ods.music_tracks (
+                    record_id, user_id, track, artist, genre,
+                    city, time, day, dt
+                )
+                SELECT
+                    record_id, user_id, track, artist, genre,
+                    city, time, day, dt
+                FROM rule_07
+                RETURNING 1
             )
 
-            -- Финальный выбор данных из конвейера для вставки
-            SELECT record_id, user_id, track, artist, genre, city, time, day, dt 
-            FROM rule_07
-            ORDER BY record_id ASC
+            -- Итоговая статистика
+            SELECT
+                (SELECT COUNT(*) FROM base_data) AS base_count,
+                (SELECT COUNT(*) FROM rule_01) AS rule_01_count,
+                (SELECT COUNT(*) FROM rule_02) AS rule_02_count,
+                (SELECT COUNT(*) FROM rule_03) AS rule_03_count,
+                (SELECT COUNT(*) FROM rule_04) AS rule_04_count,
+                (SELECT COUNT(*) FROM rule_05) AS rule_05_count,
+                (SELECT COUNT(*) FROM rule_06) AS rule_06_count,
+                (SELECT COUNT(*) FROM rule_07) AS rule_07_count,
+                (SELECT COUNT(*) FROM inserted) AS inserted_count;
         """)
+
+        # Создание схемы и таблицы журнала качества данных
+        connection.execute(
+            text("CREATE SCHEMA IF NOT EXISTS audit")
+        )
+
+        connection.execute(text("""
+            CREATE TABLE IF NOT EXISTS audit.ods_quality_log (
+                run_id BIGSERIAL PRIMARY KEY,
+                processed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+                start_date DATE NOT NULL,
+                end_date DATE NOT NULL,
+
+                base_count BIGINT NOT NULL,
+                rule_01_count BIGINT NOT NULL,
+                rule_02_count BIGINT NOT NULL,
+                rule_03_count BIGINT NOT NULL,
+                rule_04_count BIGINT NOT NULL,
+                rule_05_count BIGINT NOT NULL,
+                rule_06_count BIGINT NOT NULL,
+                rule_07_count BIGINT NOT NULL,
+                inserted_count BIGINT NOT NULL
+            )
+        """))
         
-        inserted_rows = connection.execute(cleaning_rules_querys, {"sdt": p_sdt, "edt": p_edt}).rowcount
-        print(f"[ODS] Успешно загружено и очищено {inserted_rows} строк.")
+        # Выполняем очистку и получаем статистику
+        stats = connection.execute(
+            cleaning_rules_querys,
+            {"sdt": p_sdt, "edt": p_edt}
+        ).mappings().one()
+
+        stats = dict(stats)
+        # Сохранение результатов обработки в журнал качества
+        connection.execute(
+            text("""
+                INSERT INTO audit.ods_quality_log (
+                    start_date,
+                    end_date,
+                    base_count,
+                    rule_01_count,
+                    rule_02_count,
+                    rule_03_count,
+                    rule_04_count,
+                    rule_05_count,
+                    rule_06_count,
+                    rule_07_count,
+                    inserted_count
+                )
+                VALUES (
+                    :sdt,
+                    :edt,
+                    :base_count,
+                    :rule_01_count,
+                    :rule_02_count,
+                    :rule_03_count,
+                    :rule_04_count,
+                    :rule_05_count,
+                    :rule_06_count,
+                    :rule_07_count,
+                    :inserted_count
+                )
+            """),
+            {
+                "sdt": p_sdt,
+                "edt": p_edt,
+                **stats
+            }
+        )
+
+        print("[ODS] Очистка завершена.")
+        print(f"[ODS] Загружено записей: {stats['inserted_count']}")
+        print("[ODS] Статистика сохранена в audit.ods_quality_log")
+
+    return stats
 
        
 def load_to_dds(p_sdt: str, p_edt: str):
