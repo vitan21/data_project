@@ -36,20 +36,28 @@ def load_to_staging():
             text("CREATE SCHEMA IF NOT EXISTS staging")
         )
 
-        # создаем табл по структуре source
+        # Создание STAGING по структуре SOURCE
         connection.execute(
-            text(
-            "CREATE TABLE IF NOT EXISTS staging.music_tracks (LIKE"
-            " source.music_tracks INCLUDING ALL, dt DATE)"
-            )
+            text("""
+                CREATE TABLE IF NOT EXISTS staging.music_tracks
+                (LIKE source.music_tracks INCLUDING ALL)
+            """)
         )
 
-        # очистка staging перед повторной загрузкой
+        # Добавление dt, если столбца ещё нет
+        connection.execute(
+            text("""
+                ALTER TABLE staging.music_tracks
+                ADD COLUMN IF NOT EXISTS dt DATE
+            """)
+        )
+
+        # Очистка STAGING перед повторной загрузкой
         connection.execute(
             text("TRUNCATE TABLE staging.music_tracks")
         )
 
-        # переносим все записи без преобразований
+        # Перенос данных из SOURCE
         connection.execute(
             text("""
                 INSERT INTO staging.music_tracks (
@@ -73,7 +81,7 @@ def load_to_staging():
                     "time",
                     "Day",
                     dt
-                FROM source.music_tracks;
+                FROM source.music_tracks
             """)
         )
 

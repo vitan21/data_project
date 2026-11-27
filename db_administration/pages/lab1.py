@@ -19,12 +19,38 @@ from db_administration.loaders import (
 )
 from db_administration.connection import get_db_engine
 
+
 DB_USER = "postgres"
 DB_PASSWORD = "postgres"
 DB_HOST = "localhost"
 DB_PORT = "5432"
 DB_NAME = "music_db"
 
+
+def add_dt_to_source():
+    engine = get_db_engine()
+
+    with engine.begin() as connection:
+        # добавляем атрибут dt
+        connection.execute(text("""
+            ALTER TABLE source.music_tracks
+            ADD COLUMN IF NOT EXISTS dt DATE
+        """))
+        # обновляем данные для несуществующий значений
+        connection.execute(text("""
+            UPDATE source.music_tracks
+            SET dt = CASE LOWER(BTRIM("Day"))
+                WHEN 'monday'    THEN DATE '2025-01-06'
+                WHEN 'tuesday'   THEN DATE '2025-01-07'
+                WHEN 'wednesday' THEN DATE '2025-01-08'
+                WHEN 'thursday'  THEN DATE '2025-01-09'
+                WHEN 'friday'    THEN DATE '2025-01-10'
+                WHEN 'saturday'  THEN DATE '2025-01-11'
+                WHEN 'sunday'    THEN DATE '2025-01-12'
+                ELSE NULL
+            END
+            WHERE dt IS NULL;
+        """))
 
 def load_data_to_sql(engine, file_path, table_name, schema_name):
     inspector = inspect(engine)
@@ -79,6 +105,9 @@ def main():
         table_name="music_tracks",
         schema_name="source"
     )
+
+    add_dt_to_source()
+
     # создание staging слоя 
     load_to_staging()
 
