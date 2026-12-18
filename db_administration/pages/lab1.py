@@ -19,11 +19,11 @@ from db_administration.loaders import (
 )
 from db_administration.connection import get_db_engine
 
-DB_USER = "postgres"
-DB_PASSWORD = "postgres"
-DB_HOST = "localhost"
-DB_PORT = "5432"
-DB_NAME = "music_db"
+# DB_USER = "postgres"
+# DB_PASSWORD = "postgres"
+# DB_HOST = "localhost"
+# DB_PORT = "5432"
+# DB_NAME = "music_db"
 
 
 def load_data_to_sql(engine, file_path, table_name, schema_name):
